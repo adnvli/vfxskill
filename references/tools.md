@@ -191,9 +191,11 @@ not there.
   and `fx` are defined.
 - `--export` writes every mesh left in the scene as `<name>.glb` (one
   MeshPart each) and `scene.json` with sizes in studs and triangle counts.
-- It prints the files written. A traceback means the script failed: fix the
-  cause and run again; after two failures on the same texture, stop and
-  report.
+- Check the exit code and the printed JSON. A failed mesh export returns a
+  nonzero exit code and `"ok": false`, with the per-mesh `exportError` in
+  `scene.json`. Inspect the errors before importing or uploading the assets.
+  If the job itself fails, fix the cause and run again; after two failures on
+  the same texture, stop and report.
 - Then **look at every texture** (read the PNGs as images) and run
   `node SKILL_DIR/scripts/texture-tool.mjs check ./vfx-out`. Fix every
   "Problem" before uploading; weigh each "Note". Its last line per sheet is
