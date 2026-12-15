@@ -12,6 +12,7 @@ Inside <job.py> these names are defined, as in the original toolkit:
 Every file a job writes goes in OUTPUT_DIR. With --export, every mesh object left in
 the scene is also written as <OUTPUT_DIR>/<object name>.glb (one MeshPart each), and
 scene.json lists what the scene holds (sizes in studs, triangle counts).
+If any mesh export fails, the manifest retains its error and the job exits nonzero.
 
 To run the same helpers inside an open Blender through a Blender MCP instead, see
 references/tools.md ("Blender through an MCP").
@@ -80,21 +81,39 @@ def scene_contents():
 
 
 contents = scene_contents()
+failed_exports = set()
 if export:
     for entry in contents["objects"]:
-        obj = bpy.data.objects[entry["name"]]
-        bpy.ops.object.select_all(action="DESELECT")
-        obj.select_set(True)
-        bpy.context.view_layer.objects.active = obj
-        path = os.path.join(OUTPUT_DIR, entry["name"] + ".glb")
+        filename = entry["name"] + ".glb"
+        path = os.path.join(OUTPUT_DIR, filename)
         try:
-            bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format="GLB",
-                                      export_yup=True, export_apply=True)
+            obj = bpy.data.objects[entry["name"]]
+            bpy.ops.object.select_all(action="DESELECT")
+            obj.select_set(True)
+            bpy.context.view_layer.objects.active = obj
+            result = bpy.ops.export_scene.gltf(
+                filepath=path, use_selection=True, export_format="GLB",
+                export_yup=True, export_apply=True,
+            )
+            if "FINISHED" not in result:
+                raise RuntimeError(f"glTF export did not finish: {result}")
+            if not os.path.isfile(path) or os.path.getsize(path) == 0:
+                raise RuntimeError("glTF exporter did not produce a nonempty GLB")
             entry["file"] = path
-        except BaseException as error:
+        except Exception as error:
+            failed_exports.add(filename)
             entry["exportError"] = str(error)[:300]
 with open(os.path.join(OUTPUT_DIR, "scene.json"), "w", encoding="utf-8") as handle:
     json.dump(contents, handle, indent=1)
 
-written = sorted(f for f in os.listdir(OUTPUT_DIR) if not f.endswith(".json") or f.endswith(".flipbook.json"))
-print(json.dumps({"ok": True, "output": OUTPUT_DIR, "files": written, "scene": contents}, indent=1), flush=True)
+written = sorted(
+    f for f in os.listdir(OUTPUT_DIR)
+    if f not in failed_exports
+    and os.path.isfile(os.path.join(OUTPUT_DIR, f))
+    and (not f.endswith(".json") or f.endswith(".flipbook.json"))
+)
+print(json.dumps({
+    "ok": not failed_exports, "output": OUTPUT_DIR, "files": written, "scene": contents,
+}, indent=1), flush=True)
+if failed_exports:
+    sys.exit(1)
